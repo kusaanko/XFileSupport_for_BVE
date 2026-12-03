@@ -61,8 +61,12 @@ _TOKEN_RE = re.compile(
 )
 
 # 数値の一括読み込み用 / For reading numbers in bulk
-# 数値と区切り文字が途切れる位置を探す / Find where numbers and separators end
-_RUN_END_RE = re.compile(r"[^0-9eE+\-.,;\s]")
+# 数値・区切り文字・コメントの連続 / A run of numbers, separators and comments
+_NUMBER_RUN_RE = re.compile(r"(?:[0-9eE+\-.,;\s]+|#[^\r\n]*)+")
+# コメント / Comment
+_COMMENT_RE = re.compile(r"#[^\r\n]*")
+# 空白とコメント / Whitespace and comments
+_IGNORED_RE = re.compile(r"(?:\s+|#[^\r\n]*)+")
 _NUMBER_TRANS = str.maketrans({";": " ", ",": " "})
 # 波括弧とコメントの開始位置を探す / Find braces and comment starts
 _BRACE_OR_COMMENT_RE = re.compile(r"[{}#]")
@@ -205,29 +209,15 @@ class TextXParser:
         return float(token)
 
     def next_is_open_brace(self):
-        # 次のトークンが '{' かどうかを空白とコメントだけ読み飛ばして判定する /
-        #  Check whether the next token is '{' while skipping whitespace and comments
-        content = self.content
-        length = len(content)
-        pos = self.pos
-        while pos < length:
-            char = content[pos]
-            if char == "#":
-                newline = content.find("\n", pos)
-                if newline == -1:
-                    return False
-                pos = newline + 1
-            elif char.isspace():
-                pos += 1
-            else:
-                return char == "{"
-        return False
+        # 空白とコメントを読み飛ばして次が '{' か判定する /
+        #  Check whether the next token is '{', skipping whitespace and comments
+        match = _IGNORED_RE.match(self.content, self.pos)
+        pos = match.end() if match is not None else self.pos
+        return self.content.startswith("{", pos)
 
     def skip_block(self):
-        # ブロックを波括弧の対応を数えながら一括で読み飛ばす /
-        # コメント内の波括弧は数えない /
-        #  Skip a block in bulk by counting matching braces,
-        #  ignoring braces inside comments
+        # 波括弧の対応を数えてブロックを丸ごと読み飛ばす。コメント内の波括弧は無視する /
+        #  Skip a block by counting matching braces, ignoring braces inside comments
         content = self.content
         length = len(content)
         pos = self.pos
@@ -237,25 +227,19 @@ class TextXParser:
             if match is None:
                 self.pos = length
                 return
-            index = match.start()
-            char = content[index]
-            if char == "#":
-                newline = content.find("\n", index)
+            pos = match.end()
+            token = match.group(0)
+            if token == "#":
+                newline = content.find("\n", pos)
                 if newline == -1:
                     self.pos = length
                     return
                 pos = newline + 1
-                continue
-            pos = index + 1
-            if char == "{":
+            elif token == "{":
                 depth += 1
-            elif depth == 0:
-                # 対応する開き括弧が無い / No matching opening brace
-                self.pos = pos
-                return
             else:
                 depth -= 1
-                if depth == 0:
+                if depth <= 0:
                     self.pos = pos
                     return
 
@@ -269,34 +253,14 @@ class TextXParser:
         return False
 
     def read_number_run(self):
-        # 数値と区切り文字だけが続く範囲を一括で読み取る /
-        # コメントは行末まで読み飛ばす /
-        #  Read a contiguous region of numbers and separators in bulk,
-        #  skipping comments to the end of the line
-        content = self.content
-        length = len(content)
-        pos = self.pos
-        chunks = []
-        while True:
-            match = _RUN_END_RE.search(content, pos)
-            end = length if match is None else match.start()
-            if end != pos:
-                chunks.append(content[pos:end])
-            if match is None:
-                self.pos = length
-                break
-            if content[end] == "#":
-                newline = content.find("\n", end)
-                if newline == -1:
-                    self.pos = length
-                    break
-                pos = newline + 1
-                continue
-            self.pos = end
-            break
-        if not chunks:
+        # 数値と区切り文字だけが続く範囲を一括で読み取る。コメントは無視する /
+        #  Read a contiguous region of numbers and separators, ignoring comments
+        match = _NUMBER_RUN_RE.match(self.content, self.pos)
+        if match is None:
             return []
-        return list(map(float, "".join(chunks).translate(_NUMBER_TRANS).split()))
+        self.pos = match.end()
+        segment = _COMMENT_RE.sub(" ", match.group(0))
+        return list(map(float, segment.translate(_NUMBER_TRANS).split()))
 
     def get_next_string(self):
         self.skip_until('"')

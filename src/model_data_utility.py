@@ -199,10 +199,8 @@ class ModelDataUtility:
                     x = loop_normals[i3]
                     y = loop_normals[i3 + 1]
                     z = loop_normals[i3 + 2]
-                    # Blenderの法線は単精度なので、mathutilsで正規化して
-                    # 出力値を従来と一致させる /
-                    #  Blender normals are single precision, so normalize with
-                    #  mathutils to keep the exported values identical
+                    # Blenderの法線は単精度なので mathutils で正規化する /
+                    #  Normalize with mathutils to keep single precision values
                     normal = mathutils.Vector(
                         (
                             n00 * x + n01 * y + n02 * z,
@@ -211,7 +209,7 @@ class ModelDataUtility:
                         )
                     )
                     normal.normalize()
-                    world_normals[i] = (normal[0], normal[1], normal[2])
+                    world_normals[i] = tuple(normal)
 
                 materials_list = list(mesh.materials)
                 material_count = len(materials_list)
