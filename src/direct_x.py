@@ -64,6 +64,8 @@ _TOKEN_RE = re.compile(
 # 数値と区切り文字が途切れる位置を探す / Find where numbers and separators end
 _RUN_END_RE = re.compile(r"[^0-9eE+\-.,;\s]")
 _NUMBER_TRANS = str.maketrans({";": " ", ",": " "})
+# 波括弧とコメントの開始位置を探す / Find braces and comment starts
+_BRACE_OR_COMMENT_RE = re.compile(r"[{}#]")
 
 
 class XModelMesh:
@@ -139,10 +141,7 @@ class TextXParser:
                 if token == "template":
                     # テンプレート本体は使わないので丸ごと飛ばす /
                     #  The template body is unused, so skip it entirely
-                    brace_index = self.content.find("{", self.pos)
-                    if brace_index != -1:
-                        self.pos = brace_index
-                        self.skip_block()
+                    self.skip_block()
                 elif token == "Mesh":
                     self.parse_mesh(root_node.mesh)
                 elif token == "Material":
@@ -206,41 +205,59 @@ class TextXParser:
         return float(token)
 
     def next_is_open_brace(self):
-        # 次のトークンが '{' かどうかを空白だけ読み飛ばして判定する /
-        #  Check whether the next token is '{' while skipping only whitespace
+        # 次のトークンが '{' かどうかを空白とコメントだけ読み飛ばして判定する /
+        #  Check whether the next token is '{' while skipping whitespace and comments
         content = self.content
         length = len(content)
         pos = self.pos
-        while pos < length and content[pos].isspace():
-            pos += 1
-        return pos < length and content[pos] == "{"
+        while pos < length:
+            char = content[pos]
+            if char == "#":
+                newline = content.find("\n", pos)
+                if newline == -1:
+                    return False
+                pos = newline + 1
+            elif char.isspace():
+                pos += 1
+            else:
+                return char == "{"
+        return False
 
     def skip_block(self):
         # ブロックを波括弧の対応を数えながら一括で読み飛ばす /
-        #  Skip a block in bulk by counting matching braces
+        # コメント内の波括弧は数えない /
+        #  Skip a block in bulk by counting matching braces,
+        #  ignoring braces inside comments
         content = self.content
         length = len(content)
-        open_index = content.find("{", self.pos)
-        if open_index == -1:
-            self.pos = length
-            return
+        pos = self.pos
         depth = 0
-        index = open_index
         while True:
-            open_index = content.find("{", index)
-            close_index = content.find("}", index)
-            if close_index == -1:
+            match = _BRACE_OR_COMMENT_RE.search(content, pos)
+            if match is None:
                 self.pos = length
                 return
-            if open_index != -1 and open_index < close_index:
+            index = match.start()
+            char = content[index]
+            if char == "#":
+                newline = content.find("\n", index)
+                if newline == -1:
+                    self.pos = length
+                    return
+                pos = newline + 1
+                continue
+            pos = index + 1
+            if char == "{":
                 depth += 1
-                index = open_index + 1
+            elif depth == 0:
+                # 対応する開き括弧が無い / No matching opening brace
+                self.pos = pos
+                return
             else:
                 depth -= 1
-                index = close_index + 1
                 if depth == 0:
-                    break
-        self.pos = index
+                    self.pos = pos
+                    return
 
     def skip_unknown_block(self, token) -> bool:
         # 認識しないブロックは中身を読まずに飛ばす / Skip unknown blocks without reading them
@@ -253,18 +270,33 @@ class TextXParser:
 
     def read_number_run(self):
         # 数値と区切り文字だけが続く範囲を一括で読み取る /
-        #  Read a contiguous region of numbers and separators in bulk
+        # コメントは行末まで読み飛ばす /
+        #  Read a contiguous region of numbers and separators in bulk,
+        #  skipping comments to the end of the line
         content = self.content
-        match = _RUN_END_RE.search(content, self.pos)
-        if match is None:
-            end = len(content)
-        else:
-            end = match.start()
-        segment = content[self.pos : end]
-        self.pos = end
-        if not segment:
+        length = len(content)
+        pos = self.pos
+        chunks = []
+        while True:
+            match = _RUN_END_RE.search(content, pos)
+            end = length if match is None else match.start()
+            if end != pos:
+                chunks.append(content[pos:end])
+            if match is None:
+                self.pos = length
+                break
+            if content[end] == "#":
+                newline = content.find("\n", end)
+                if newline == -1:
+                    self.pos = length
+                    break
+                pos = newline + 1
+                continue
+            self.pos = end
+            break
+        if not chunks:
             return []
-        return list(map(float, segment.translate(_NUMBER_TRANS).split()))
+        return list(map(float, "".join(chunks).translate(_NUMBER_TRANS).split()))
 
     def get_next_string(self):
         self.skip_until('"')
@@ -608,7 +640,6 @@ class ImportDirectXXFile(bpy.types.Operator, ImportHelper):
 
         mesh = node.mesh
 
-        vertex_index = 0
         mesh_vertexes = []
         # 辞書で重複判定を行いO(n^2)を回避 / Use a dict to avoid O(n^2) duplicate search
         vertex_redirect_map = {}
@@ -676,18 +707,26 @@ class ImportDirectXXFile(bpy.types.Operator, ImportHelper):
                 material_id = mesh_material_face_indexes[i]
                 material_faces[material_id].append(i)
 
+        # マテリアルが無いメッシュも既定のマテリアルで1つ作る /
+        #  A mesh without materials still creates one object with a default material
+        if not material_faces:
+            material_faces.append(list(range(len(mesh_faces))))
+
         # 単一マテリアルなら全頂点をそのまま使えるので変換を省略する /
         #  With a single material all vertices can be used as-is, so skip the remap
         single_material = material_count <= 1
+        # UVが無いメッシュは0で埋める / Fill with zeros when the mesh has no UVs
+        has_tex_coord = len(mesh_tex_coord) > 0
         uv_flat_all = None
         normals_flat_all = None
         if single_material:
-            uv_flat_all = [
-                value
-                for face in mesh_faces_exact
-                for k in face
-                for value in mesh_tex_coord[k]
-            ]
+            if has_tex_coord:
+                uv_flat_all = [
+                    value
+                    for face in mesh_faces_exact
+                    for k in face
+                    for value in mesh_tex_coord[k]
+                ]
             if has_normals:
                 normals_flat_all = [
                     value
@@ -712,10 +751,16 @@ class ImportDirectXXFile(bpy.types.Operator, ImportHelper):
             if len(faces) == 0:
                 continue
             # マテリアルの有無 / Presence or absence of materials
-            available_material = (
-                len(mesh_materials) > mesh_material_face_indexes[faces[0]]
+            material_index = (
+                mesh_material_face_indexes[faces[0]]
+                if mesh_material_face_indexes
+                else 0
             )
-            x_material: XMaterial = mesh_materials[mesh_material_face_indexes[faces[0]]]
+            available_material = material_index < len(mesh_materials)
+            # マテリアルが無い場合は既定値を使う / Use defaults when there is no material
+            x_material: XMaterial = (
+                mesh_materials[material_index] if available_material else XMaterial()
+            )
             # マテリアルを作成 / Create material
             material_name = model_name + "Material"
             if x_material.name:
@@ -731,7 +776,7 @@ class ImportDirectXXFile(bpy.types.Operator, ImportHelper):
             # プリンシプルBSDFを取得 / Get the principle BSDF
             principled = next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
 
-            color = (1.0, 1.0, 1.0)
+            color = (1.0, 1.0, 1.0, 1.0)
             material.specular_intensity = 0.0
             if available_material:
                 color = x_material.face_color
@@ -815,7 +860,10 @@ class ImportDirectXXFile(bpy.types.Operator, ImportHelper):
                             vertexes_data_map[k] = index
                             vertexes_data.append(mesh_vertexes[k])
                         face_data.append(index)
-                        uv_flat.extend(mesh_tex_coord[exact_face[corner]])
+                        if has_tex_coord:
+                            uv_flat.extend(mesh_tex_coord[exact_face[corner]])
+                        else:
+                            uv_flat.extend((0.0, 0.0))
                         if normal_face is not None:
                             normals_flat.extend(mesh_normals[normal_face[corner]])
                     faces_data.append(face_data)
@@ -831,6 +879,9 @@ class ImportDirectXXFile(bpy.types.Operator, ImportHelper):
             )
 
             loop_count = sum(len(face) for face in faces_data)
+            if uv_flat is None:
+                # UVが無いメッシュは0で埋める / Fill with zeros when the mesh has no UVs
+                uv_flat = [0.0] * (loop_count * 2)
             mesh.loops.add(loop_count)
             mesh.loops.foreach_set(
                 "vertex_index", [index for face in faces_data for index in face]
@@ -951,8 +1002,9 @@ class ImportDirectXXFile(bpy.types.Operator, ImportHelper):
             mesh.faces.append(indexes[i + 1 : i + 1 + length])
             i += length + 1
 
-        token = self.parse_token()
+        # 深さは閉じ括弧を読む前に記録する / Record the depth before reading the closing brace
         depth = self.bin_brace_count          # mesh's own brace depth
+        token = self.parse_token()
         while self.bin_brace_count >= depth:
             if self.bin_brace_count == depth and token == TOKEN_NAME:
                 if self.ret_string == "MeshTextureCoords":
@@ -1055,11 +1107,13 @@ class ImportDirectXXFile(bpy.types.Operator, ImportHelper):
     def parse_frame_bin(self, node: XModelNode):
         child = XModelNode()
         token = self.parse_token()
-        name = ""
+        # 無名Frameでは名前のトークンが無く、開き括弧が最初に来る /
+        #  An unnamed frame has no name token, so the opening brace comes first
         if token == TOKEN_NAME:
-            name = self.ret_string
-        child.node_name = name
-        token = self.parse_token()          # OBRACE of the frame
+            child.node_name = self.ret_string
+            token = self.parse_token()
+        if token != TOKEN_OBRACE:
+            raise utility.ByteBufferError("Unexpected token in Frame")
         depth = self.bin_brace_count        # frame's own brace depth
         token = self.parse_token()
         while self.bin_brace_count >= depth:
@@ -1779,9 +1833,10 @@ template TextureFilename {
             #  Each section is "header + comma-separated lines + final element"
             def append_list(lines, prefix, last_line=None):
                 nonlocal x_file_content
+                # 要素が無くても件数は書き出す / Write the count even when the list is empty
+                x_file_content += prefix + str(len(lines)) + ";\n"
                 if not lines:
                     return
-                x_file_content += prefix + str(len(lines)) + ";\n"
                 if last_line is None:
                     lines[-1] = lines[-1][:-2] + ";\n"
                 else:
@@ -1806,13 +1861,16 @@ template TextureFilename {
             # マテリアルデータ / Material data
             x_file_content += " MeshMaterialList {\n"
             x_file_content += "  " + str(len(x_materials)) + ";\n"
-            # 面が1つもない場合、リストは書き出さない / Don't write the list when there are no faces
-            if faces_use_material:
-                append_list(
-                    ["  " + str(material_index) + ",\n" for material_index in faces_use_material],
-                    "  ",
-                )
-            x_file_content += "\n"
+            append_list(
+                [
+                    "  " + str(material_index) + ",\n"
+                    for material_index in faces_use_material
+                ],
+                "  ",
+            )
+            # マテリアルがある場合だけ空行を入れる / Only separate when materials follow
+            if x_materials:
+                x_file_content += "\n"
             print_timing("material list")
 
             for x_material in x_materials:
@@ -1862,20 +1920,22 @@ template TextureFilename {
             print_timing("materials")
 
             # 法線データ / Normal data
-            x_file_content += "MeshNormals {\n"
-            append_list(["  " + vertex_to_str(normal) + ";,\n" for normal in normals], " ")
+            x_file_content += " MeshNormals {\n"
+            append_list(
+                ["  " + vertex_to_str(normal) + ";,\n" for normal in normals], "  "
+            )
             append_list(
                 [
                     "  " + str(len(vertex)) + ";" + str(vertex).replace(" ", "")[1:-1] + ";,\n"
                     for vertex in vertex_use_normal
                 ],
-                " ",
+                "  ",
             )
-            x_file_content += "}\n\n"
+            x_file_content += " }\n\n"
             print_timing("normals")
 
             # UVデータ / UV data
-            x_file_content += "MeshTextureCoords {\n"
+            x_file_content += " MeshTextureCoords {\n"
             append_list(
                 [
                     "  "
@@ -1885,7 +1945,7 @@ template TextureFilename {
                     + ";,\n"
                     for vertex in uv_data
                 ],
-                " ",
+                "  ",
             )
             # MeshTextureCoords と Mesh を閉じる / Close MeshTextureCoords and Mesh
             x_file_content += " }\n}\n"

@@ -1,6 +1,7 @@
 import re
 import bpy
 import math
+import mathutils
 import time
 
 from .types import CustomOpenBveCsvNode
@@ -192,28 +193,27 @@ class ModelDataUtility:
                 n00, n01, n02 = mx_norm[0]
                 n10, n11, n12 = mx_norm[1]
                 n20, n21, n22 = mx_norm[2]
-                sqrt = math.sqrt
                 world_normals = [None] * loop_count
                 for i in range(loop_count):
                     i3 = i * 3
                     x = loop_normals[i3]
                     y = loop_normals[i3 + 1]
                     z = loop_normals[i3 + 2]
-                    nx = n00 * x + n01 * y + n02 * z
-                    ny = n10 * x + n11 * y + n12 * z
-                    nz = n20 * x + n21 * y + n22 * z
-                    length = sqrt(nx * nx + ny * ny + nz * nz)
-                    if length != 0.0:
-                        nx /= length
-                        ny /= length
-                        nz /= length
-                    world_normals[i] = (nx, ny, nz)
+                    # Blenderの法線は単精度なので、mathutilsで正規化して
+                    # 出力値を従来と一致させる /
+                    #  Blender normals are single precision, so normalize with
+                    #  mathutils to keep the exported values identical
+                    normal = mathutils.Vector(
+                        (
+                            n00 * x + n01 * y + n02 * z,
+                            n10 * x + n11 * y + n12 * z,
+                            n20 * x + n21 * y + n22 * z,
+                        )
+                    )
+                    normal.normalize()
+                    world_normals[i] = (normal[0], normal[1], normal[2])
 
                 materials_list = list(mesh.materials)
-                material_names = [
-                    material.name if material is not None else None
-                    for material in materials_list
-                ]
                 material_count = len(materials_list)
                 # マテリアルごとのテクスチャを事前に解決し、ポリゴンごとのノードツリー走査を避ける /
                 #  Resolve per-material textures in advance to avoid scanning node trees per polygon
@@ -237,7 +237,7 @@ class ModelDataUtility:
                         material_index = polygon_materials[p]
                         material = materials_list[material_index]
                         if material is not None:  # 新規ボタンを押していない状態のマテリアル
-                            material_name = material_names[material_index]
+                            material_name = material.name
                             if material_name not in materials_dict:
                                 materials_dict[material_name] = len(materials_dict)
                                 materials.append(material)
