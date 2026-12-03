@@ -945,7 +945,7 @@ class ImportDirectXXFile(bpy.types.Operator, ImportHelper):
                 if self.ret_string == "Mesh":
                     self.parse_mesh_bin(root_node.mesh)
                 elif self.ret_string == "Material":
-                    self.parse_material_bin(root_node.mesh)
+                    self.parse_material_bin(root_node.mesh, top_level=True)
                 elif self.ret_string == "Frame":
                     self.parse_frame_bin(root_node)
         return root_node
@@ -1032,7 +1032,7 @@ class ImportDirectXXFile(bpy.types.Operator, ImportHelper):
                     self.parse_material_bin(mesh)
             token = self.parse_token()
 
-    def parse_material_bin(self, mesh: XModelMesh):
+    def parse_material_bin(self, mesh: XModelMesh, top_level: bool = False):
         token = self.parse_token()
         material_name = ""
         if token == TOKEN_NAME:
@@ -1064,9 +1064,14 @@ class ImportDirectXXFile(bpy.types.Operator, ImportHelper):
             self.parse_token_loop(TOKEN_CBRACE)
         if token != TOKEN_CBRACE:
             self.parse_token_loop(TOKEN_CBRACE)
-        mesh.materials.append(material)
         if material.name:
             self.materials_by_name[material.name] = material
+        # トップレベルのマテリアルは名前参照用に登録するだけで、
+        # メッシュのマテリアル一覧には入れない /
+        #  Top-level materials are only registered for name references,
+        #  they are not part of any mesh's material list
+        if not top_level:
+            mesh.materials.append(material)
 
     def parse_frame_bin(self, node: XModelNode):
         child = XModelNode()
