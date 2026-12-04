@@ -81,17 +81,10 @@ def test_csv_triangle(
 
 @pytest.mark.parametrize(
     ("value", "expected"),
-    [(1.25, "1.250000"), (-1e-7, "-0.0000001")],
+    [(1.25, "1.250000"), (-1e-7, "-0.0000001"), (1e20, "100000000000000000000.000000")],
 )
 def test_float_to_str(value, expected):
     assert float_to_str(value) == expected
-
-
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="Positive exponents lose one zero"
-)
-def test_float_to_str_preserves_large_positive_exponent():
-    assert float_to_str(1e20) == "100000000000000000000.000000"
 
 
 def test_byte_buffer_reads_little_endian_values_in_order():

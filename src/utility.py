@@ -1,4 +1,5 @@
 import struct
+from decimal import Decimal
 
 
 def vertex_to_str(vertex):
@@ -29,17 +30,9 @@ def vertex_to_str_csv(vertex):
 def float_to_str(f):
     float_string = repr(f)
     if "e" in float_string:  # 指数表記を検知 / detect scientific notation
-        digits, exp = float_string.split("e")
-        digits = digits.replace(".", "").replace("-", "")
-        exp = int(exp)
-        zero_padding = (
-            "0" * (abs(int(exp)) - 1)
-        )  # sci 表記における小数点以下のマイナス1 / minus 1 for decimal point in the sci notation
-        sign = "-" if f < 0 else ""
-        if exp > 0:
-            float_string = "{}{}{}.0".format(sign, digits, zero_padding)
-        else:
-            float_string = "{}0.{}{}".format(sign, zero_padding, digits)
+        float_string = format(Decimal(float_string), "f")
+        if "." not in float_string:
+            float_string += ".0"
     length = len(float_string[float_string.find(".") + 1 :])
     if length < 6:
         float_string = float_string + ("0" * (6 - length))
