@@ -131,20 +131,24 @@ def test_import_multiple_materials(scene):
     }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="The text importer uses declaration order for named material references",
+@pytest.mark.parametrize(
+    "forward_reference", [False, True], ids=["declared", "forward"]
 )
-def test_import_named_material_reference(scene):
+def test_import_named_material_reference(scene, tmp_path, forward_reference):
     """名前で参照したマテリアルが面に割り当てられることを確認する。
 
-    現行実装は参照名に関係なく、先に宣言された青いマテリアルを割り当てる。
-
     Check that the face receives the named material selected by the reference.
-    The current importer assigns the first declared material, which is blue.
     """
-    assert import_text("material_reference.x") == {"FINISHED"}
+    path = INPUTS / "material_reference.x"
+    if forward_reference:
+        header, declarations_and_mesh = path.read_text(encoding="ascii").split("\n", 1)
+        declarations, mesh = declarations_and_mesh.split("Mesh Triangle", 1)
+        path = tmp_path / path.name
+        path.write_text(
+            f"{header}\nMesh Triangle{mesh}{declarations}", encoding="ascii"
+        )
+
+    assert import_text(path) == {"FINISHED"}
 
     (obj,) = scene.objects
     (face,) = obj.data.polygons

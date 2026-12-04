@@ -136,6 +136,8 @@ class TextXParser:
         self.content = content
         self.pos = 0
         self.brace_count = 0
+        self.materials_by_name: dict[str, XMaterial] = {}
+        self.material_references: list[tuple[XModelMesh, int, str]] = []
 
     def parse(self) -> XModelNode:
         root_node = XModelNode()
@@ -149,12 +151,14 @@ class TextXParser:
                 elif token == "Mesh":
                     self.parse_mesh(root_node.mesh)
                 elif token == "Material":
-                    self.parse_material(root_node.mesh)
+                    self.parse_material()
                 elif token == "Frame":
                     self.parse_frame(root_node)
                 elif self.skip_unknown_block(token):
                     pass
             token = self.get_next_token()
+        for mesh, index, name in self.material_references:
+            mesh.materials[index] = self.materials_by_name.get(name)
         return root_node
 
     def get_next_token(self):
@@ -370,14 +374,19 @@ class TextXParser:
         brace_count = self.brace_count
         token = self.get_next_token()
         while token is not None and self.brace_count >= brace_count:
-            if brace_count == self.brace_count:
+            if token == "{" and self.brace_count == brace_count + 1:
+                name = self.get_next_token()
+                self.skip_next_token("}")
+                self.material_references.append((mesh, len(mesh.materials), name))
+                mesh.materials.append(None)
+            elif brace_count == self.brace_count:
                 if token == "Material":
-                    self.parse_material(mesh)
+                    mesh.materials.append(self.parse_material())
                 elif self.skip_unknown_block(token):
                     pass
             token = self.get_next_token()
 
-    def parse_material(self, mesh: XModelMesh):
+    def parse_material(self):
         object_name = self.get_object_name()
         color = (
             self.get_next_float(),
@@ -414,7 +423,9 @@ class TextXParser:
                 elif self.skip_unknown_block(token):
                     pass
             token = self.get_next_token()
-        mesh.materials.append(material)
+        if material.name:
+            self.materials_by_name[material.name] = material
+        return material
 
     def parse_frame(self, node: XModelNode):
         child = XModelNode()
@@ -624,7 +635,7 @@ class ImportDirectXXFile(bpy.types.Operator, ImportHelper):
         mesh_normal_faces = []
         mesh_tex_coord = []
         mesh_material_face_indexes = []
-        mesh_materials: list[XMaterial] = []
+        mesh_materials: list[XMaterial | None] = []
         # 法線と面が対応しない場合は自動計算に任せる / Let Blender calculate normals when they do not match the faces
         normal_count = len(mesh.normals)
         has_normals = (
@@ -724,11 +735,15 @@ class ImportDirectXXFile(bpy.types.Operator, ImportHelper):
                 if mesh_material_face_indexes
                 else 0
             )
-            available_material = material_index < len(mesh_materials)
-            # マテリアルが無い場合は既定値を使う / Use defaults when there is no material
-            x_material: XMaterial = (
-                mesh_materials[material_index] if available_material else XMaterial()
+            x_material = (
+                mesh_materials[material_index]
+                if material_index < len(mesh_materials)
+                else None
             )
+            available_material = x_material is not None
+            # マテリアルが無い場合は既定値を使う / Use defaults when there is no material
+            if x_material is None:
+                x_material = XMaterial()
             # マテリアルを作成 / Create material
             material_name = model_name + "Material"
             if x_material.name:
