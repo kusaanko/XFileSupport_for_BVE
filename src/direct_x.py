@@ -301,9 +301,7 @@ class TextXParser:
         vertex_size = int(values[index])
         index += 1
         vertex_end = index + vertex_size * 3
-        mesh.vertices.extend(
-            [values[i : i + 3] for i in range(index, vertex_end, 3)]
-        )
+        mesh.vertices.extend([values[i : i + 3] for i in range(index, vertex_end, 3)])
         index = vertex_end
         faces_size = int(values[index])
         index += 1
@@ -336,9 +334,7 @@ class TextXParser:
         normal_size = int(values[index])
         index += 1
         normal_end = index + normal_size * 3
-        mesh.normals.extend(
-            [values[i : i + 3] for i in range(index, normal_end, 3)]
-        )
+        mesh.normals.extend([values[i : i + 3] for i in range(index, normal_end, 3)])
         index = normal_end
         face_size = int(values[index])
         index += 1
@@ -358,9 +354,7 @@ class TextXParser:
         vertex_size = int(values[0])
         index = 1
         end = index + vertex_size * 2
-        mesh.tex_coords.extend(
-            [values[i : i + 2] for i in range(index, end, 2)]
-        )
+        mesh.tex_coords.extend([values[i : i + 2] for i in range(index, end, 2)])
 
     def parse_mesh_material_list(self, mesh: XModelMesh):
         self.get_object_name()
@@ -631,7 +625,9 @@ class ImportDirectXXFile(bpy.types.Operator, ImportHelper):
         mesh_tex_coord = []
         mesh_material_face_indexes = []
         mesh_materials: list[XMaterial] = []
-        has_normals = len(mesh.normals) > 0 and len(mesh.normal_faces) >= len(mesh.faces)
+        has_normals = len(mesh.normals) > 0 and len(mesh.normal_faces) >= len(
+            mesh.faces
+        )
         normal_sign = -1.0 if scale < 0 else 1.0
         mesh_normals = [
             (normal[0] * normal_sign, normal[2] * normal_sign, normal[1] * normal_sign)
@@ -871,10 +867,7 @@ class ImportDirectXXFile(bpy.types.Operator, ImportHelper):
             # 法線をカスタム法線として適用 / Apply normals as custom split normals
             if len(normals_flat) == loop_count * 3:
                 mesh.normals_split_custom_set(
-                    [
-                        normals_flat[i : i + 3]
-                        for i in range(0, len(normals_flat), 3)
-                    ]
+                    [normals_flat[i : i + 3] for i in range(0, len(normals_flat), 3)]
                 )
 
             # メッシュでオブジェクトを作成 / Create an object with the mesh
@@ -917,13 +910,9 @@ class ImportDirectXXFile(bpy.types.Operator, ImportHelper):
             length = self.byte_buffer.get_int()
             # 一括でunpackする / Unpack in bulk
             if self.float_size == 64:
-                self.ret_float_list = list(
-                    self.byte_buffer.get_float_list(length, 8)
-                )
+                self.ret_float_list = list(self.byte_buffer.get_float_list(length, 8))
             else:
-                self.ret_float_list = list(
-                    self.byte_buffer.get_float_list(length, 4)
-                )
+                self.ret_float_list = list(self.byte_buffer.get_float_list(length, 4))
         elif token == TOKEN_TEMPLATE:
             # テンプレートは使用する必要がないため無視する / Ignore templates as they are not needed
             self.parse_token_loop(TOKEN_CBRACE)
@@ -967,7 +956,7 @@ class ImportDirectXXFile(bpy.types.Operator, ImportHelper):
             i += length + 1
 
         # 深さは閉じ括弧を読む前に記録する / Record the depth before reading the closing brace
-        depth = self.bin_brace_count          # mesh's own brace depth
+        depth = self.bin_brace_count  # mesh's own brace depth
         token = self.parse_token()
         while self.bin_brace_count >= depth:
             if self.bin_brace_count == depth and token == TOKEN_NAME:
@@ -1013,7 +1002,7 @@ class ImportDirectXXFile(bpy.types.Operator, ImportHelper):
         mesh.material_face_indexes = self.ret_integer_list[
             2 : self.ret_integer_list[1] + 2
         ]
-        depth = self.bin_brace_count          # material list's own brace depth
+        depth = self.bin_brace_count  # material list's own brace depth
         token = self.parse_token()
         while self.bin_brace_count >= depth:
             if token == TOKEN_OBRACE and self.bin_brace_count == depth + 1:
@@ -1083,7 +1072,7 @@ class ImportDirectXXFile(bpy.types.Operator, ImportHelper):
             token = self.parse_token()
         if token != TOKEN_OBRACE:
             raise utility.ByteBufferError("Unexpected token in Frame")
-        depth = self.bin_brace_count        # frame's own brace depth
+        depth = self.bin_brace_count  # frame's own brace depth
         token = self.parse_token()
         while self.bin_brace_count >= depth:
             if self.bin_brace_count == depth and token == TOKEN_NAME:
@@ -1702,7 +1691,9 @@ class ExportDirectXXFile(bpy.types.Operator, ExportHelper):
                     for offset in range(0, len(data), MSZIP_BLOCK):
                         block = data[offset : offset + MSZIP_BLOCK]
                         compressed_data = zlib.compress(block)[2:]
-                        f.write(struct.pack("<HH", len(block), len(compressed_data) + 2))
+                        f.write(
+                            struct.pack("<HH", len(block), len(compressed_data) + 2)
+                        )
                         f.write(b"CK")
                         f.write(compressed_data)
                 else:
@@ -1813,13 +1804,19 @@ template TextureFilename {
                 x_file_content += "".join(lines)
 
             # 頂点データ / Vertex data
-            append_list([" " + vertex_to_str(vertex) + ";,\n" for vertex in vertexes], " ")
+            append_list(
+                [" " + vertex_to_str(vertex) + ";,\n" for vertex in vertexes], " "
+            )
             print_timing("vertices")
 
             # 面データ / Face data
             append_list(
                 [
-                    " " + str(len(face)) + ";" + str(face).replace(" ", "")[1:-1] + ";,\n"
+                    " "
+                    + str(len(face))
+                    + ";"
+                    + str(face).replace(" ", "")[1:-1]
+                    + ";,\n"
                     for face in faces
                 ],
                 " ",
@@ -1895,7 +1892,11 @@ template TextureFilename {
             )
             append_list(
                 [
-                    "  " + str(len(vertex)) + ";" + str(vertex).replace(" ", "")[1:-1] + ";,\n"
+                    "  "
+                    + str(len(vertex))
+                    + ";"
+                    + str(vertex).replace(" ", "")[1:-1]
+                    + ";,\n"
                     for vertex in vertex_use_normal
                 ],
                 "  ",

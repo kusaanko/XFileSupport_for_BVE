@@ -234,7 +234,9 @@ class ModelDataUtility:
                     else:
                         material_index = polygon_materials[p]
                         material = materials_list[material_index]
-                        if material is not None:  # 新規ボタンを押していない状態のマテリアル
+                        if (
+                            material is not None
+                        ):  # 新規ボタンを押していない状態のマテリアル
                             material_name = material.name
                             if material_name not in materials_dict:
                                 materials_dict[material_name] = len(materials_dict)
@@ -286,7 +288,9 @@ class ModelDataUtility:
                         normal.append(normal_index)
                     self.faces.append(ver)
                     self.vertex_use_normal.append(normal)
-                print(f"[X export] mesh '{obj.name}' done: {time.perf_counter() - t_obj:.3f}s")
+                print(
+                    f"[X export] mesh '{obj.name}' done: {time.perf_counter() - t_obj:.3f}s"
+                )
 
         for material in materials:
             if material is None:
