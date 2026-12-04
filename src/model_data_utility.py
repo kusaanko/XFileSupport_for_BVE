@@ -224,32 +224,27 @@ class ModelDataUtility:
                     ver = []
                     normal = []
                     texture = ""
-                    if material_count == 0:
-                        if fake_material.name not in materials_dict:
-                            materials_dict[fake_material.name] = len(materials_dict)
-                            materials.append(fake_material)
-                        self.faces_use_material.append(
-                            materials_dict[fake_material.name]
-                        )
-                    else:
-                        material_index = polygon_materials[p]
-                        material = materials_list[material_index]
-                        if (
-                            material is not None
-                        ):  # 新規ボタンを押していない状態のマテリアル
-                            material_name = material.name
-                            if material_name not in materials_dict:
-                                materials_dict[material_name] = len(materials_dict)
-                                materials.append(material)
-                            # 事前に解決したテクスチャを使用する / Use the pre-resolved texture
-                            if material_name not in mesh_material_textures:
-                                mesh_material_textures[material_name] = (
-                                    get_base_color_texture(material)
-                                )
-                            texture = mesh_material_textures[material_name]
-                            self.faces_use_material.append(
-                                materials_dict[material_name]
+                    material = (
+                        materials_list[polygon_materials[p]] if material_count else None
+                    )
+                    # スロットがない場合や空の場合も、面ごとにマテリアル番号を1件割り当てる /
+                    # Assign one material index per face, even when its slot is missing or empty.
+                    if material is None:
+                        material = fake_material
+
+                    material_name = material.name
+                    if material_name not in materials_dict:
+                        materials_dict[material_name] = len(materials_dict)
+                        materials.append(material)
+
+                    if material is not fake_material:
+                        if material_name not in mesh_material_textures:
+                            mesh_material_textures[material_name] = (
+                                get_base_color_texture(material)
                             )
+                        texture = mesh_material_textures[material_name]
+
+                    self.faces_use_material.append(materials_dict[material_name])
 
                     for loop_index in range(start + total - 1, start - 1, -1):
                         vertex_co = world_vertexes[loop_vertexes[loop_index]]
