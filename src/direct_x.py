@@ -625,13 +625,21 @@ class ImportDirectXXFile(bpy.types.Operator, ImportHelper):
         mesh_tex_coord = []
         mesh_material_face_indexes = []
         mesh_materials: list[XMaterial] = []
-        has_normals = len(mesh.normals) > 0 and len(mesh.normal_faces) >= len(
-            mesh.faces
+        # 法線と面が対応しない場合は自動計算に任せる / Let Blender calculate normals when they do not match the faces
+        normal_count = len(mesh.normals)
+        has_normals = (
+            normal_count > 0
+            and len(mesh.normal_faces) == len(mesh.faces)
+            and all(
+                len(normal_face) == len(face)
+                and all(0 <= index < normal_count for index in normal_face)
+                for face, normal_face in zip(mesh.faces, mesh.normal_faces)
+            )
         )
         normal_sign = -1.0 if scale < 0 else 1.0
         mesh_normals = [
             (normal[0] * normal_sign, normal[2] * normal_sign, normal[1] * normal_sign)
-            for normal in mesh.normals
+            for normal in (mesh.normals if has_normals else ())
         ]
         for face_index, indexes in enumerate(mesh.faces):
             # Blenderに記録する際に使用する頂点のインデックス / Index of the vertex used when recording in Blender
