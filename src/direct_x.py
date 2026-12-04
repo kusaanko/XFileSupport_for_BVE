@@ -863,12 +863,32 @@ class ImportDirectXXFile(bpy.types.Operator, ImportHelper):
             uv.data.foreach_set("uv", uv_flat)
 
             mesh.update(calc_edges=True)
+            # 検証で面が削除されても法線をコーナーに対応づける / Keep normals attached to their corners when validation removes faces
+            normal_attribute_name = None
+            if loop_count and len(normals_flat) == loop_count * 3:
+                normal_attribute = mesh.attributes.new(
+                    "X Import Normals", "FLOAT_VECTOR", "CORNER"
+                )
+                normal_attribute_name = normal_attribute.name
+                normal_attribute.data.foreach_set("vector", normals_flat)
+            # 頂点の統合で無効になった面を除去する / Remove faces made invalid by merging vertices
+            topology_changed = mesh.validate()
 
             # 法線をカスタム法線として適用 / Apply normals as custom split normals
-            if len(normals_flat) == loop_count * 3:
-                mesh.normals_split_custom_set(
-                    [normals_flat[i : i + 3] for i in range(0, len(normals_flat), 3)]
-                )
+            if normal_attribute_name is not None:
+                normal_attribute = mesh.attributes.get(normal_attribute_name)
+                if normal_attribute is not None:
+                    if topology_changed:
+                        normals_flat = [0.0] * (len(mesh.loops) * 3)
+                        normal_attribute.data.foreach_get("vector", normals_flat)
+                    mesh.attributes.remove(normal_attribute)
+                    if normals_flat:
+                        mesh.normals_split_custom_set(
+                            [
+                                normals_flat[i : i + 3]
+                                for i in range(0, len(normals_flat), 3)
+                            ]
+                        )
 
             # メッシュでオブジェクトを作成 / Create an object with the mesh
             obj = bpy.data.objects.new(model_name, mesh)
