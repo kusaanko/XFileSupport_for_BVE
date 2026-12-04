@@ -30,26 +30,9 @@ def import_binary(filename, *, scale=1.0):
         ("triangle_compressed.x", "BinaryInputRed", None),
         ("unnamed_material.x", None, None),
         ("extension_block.x", "BinaryInputRed", None),
-        pytest.param(
-            "unnamed_frame.x",
-            "BinaryInputRed",
-            None,
-            marks=pytest.mark.skip(reason="Binary Frame loop does not advance tokens"),
-        ),
-        pytest.param(
-            "named_frame.x",
-            "BinaryInputRed",
-            "NamedFrame0",
-            marks=pytest.mark.skip(reason="Binary Frame loop does not advance tokens"),
-        ),
-        pytest.param(
-            "material_reference.x",
-            "ReferencedRed",
-            None,
-            marks=pytest.mark.skip(
-                reason="Binary material-reference lookahead counts its opening brace twice"
-            ),
-        ),
+        ("unnamed_frame.x", "BinaryInputRed", None),
+        ("named_frame.x", "BinaryInputRed", "NamedFrame0"),
+        ("material_reference.x", "ReferencedRed", None),
     ],
     ids=[
         "float32-with-template",

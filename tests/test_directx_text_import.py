@@ -163,6 +163,70 @@ def test_import_empty_mesh(scene):
     assert len(scene.objects) == 0
 
 
+def test_import_normals_when_merged_vertices_degenerate_a_face(scene, tmp_path):
+    """頂点の統合で同じ頂点を繰り返し参照する面が除去され、残った面のカスタム法線が保たれることを確認する。
+
+    Check that vertex merging removes the face with a repeated vertex and
+    preserves the custom normals of the remaining face.
+    """
+    path = tmp_path / "degenerate_face.x"
+    path.write_text(
+        "xof 0302txt 0032\n"
+        "Mesh {\n"
+        " 4; 0;0;0;, 0;0;0;, 1;0;0;, 0;1;0;;\n"
+        " 2; 3;0,1,2;, 3;0,2,3;;\n"
+        " MeshNormals { 2; 0;0;1;, 1;0;0;; 2; 3;0,0,0;, 3;1,1,1;; }\n"
+        "}\n",
+        encoding="ascii",
+    )
+
+    assert getattr(bpy.ops, "import").directx_x_for_bve(
+        filepath=str(path), remove_all=False
+    ) == {"FINISHED"}
+    (obj,) = scene.objects
+    assert len(obj.data.polygons) == 1
+    assert obj.data.has_custom_normals
+    assert "X Import Normals" not in obj.data.attributes
+    for normal in obj.data.corner_normals:
+        assert tuple(normal.vector) == pytest.approx((1, 0, 0), abs=0.001)
+
+
+@pytest.mark.parametrize(
+    "normal_face",
+    ["3;0,0,1;", "2;0,0;", "3;0,0,-1;"],
+    ids=["out-of-range", "too-few-corners", "negative-index"],
+)
+def test_import_invalid_normal_indices_uses_calculated_normals(
+    scene, tmp_path, normal_face
+):
+    """法線インデックスに不整合があっても、各面を自動計算法線で読み込むことを確認する。
+
+    Check that faces import with calculated normals when normal indices are invalid.
+    """
+    path = tmp_path / "invalid_normals.x"
+    path.write_text(
+        "xof 0302txt 0032\n"
+        "Mesh {\n"
+        " 4; 0;0;0;, 1;0;0;, 0;1;0;, 1;1;0;;\n"
+        " 2; 3;0,1,2;, 3;1,3,2;;\n"
+        f" MeshNormals {{ 1; 1;0;0;; 2; 3;0,0,0;, {normal_face}; }}\n"
+        " MeshMaterialList { 2; 2; 0,1;;\n"
+        "  Material { 1;0;0;1;; 1; 0;0;0;; 0;0;0;; }\n"
+        "  Material { 0;1;0;1;; 1; 0;0;0;; 0;0;0;; }\n"
+        " }\n"
+        "}\n",
+        encoding="ascii",
+    )
+
+    assert getattr(bpy.ops, "import").directx_x_for_bve(
+        filepath=str(path), remove_all=False
+    ) == {"FINISHED"}
+    assert len(scene.objects) == 2
+    for obj in scene.objects:
+        assert len(obj.data.polygons) == 1
+        assert not obj.data.has_custom_normals
+
+
 def test_import_invalid_header(scene):
     """不正なヘッダーを拒否し、オブジェクトを作らないことを確認する。
 

@@ -98,6 +98,23 @@ def test_text_export_rejects_other_extension(scene, tmp_path):
     assert path.read_bytes() == b"existing file"
 
 
+def test_text_export_assigns_material_to_face_with_empty_slot(scene, tmp_path):
+    obj = add_mesh(scene, [(0, 0, 0), (1, 0, 0), (0, 1, 0)], (0, 1, 2))
+    obj.data.materials.append(None)
+    obj.data.materials.append(bpy.data.materials.new("Test material"))
+    obj.data.polygons[0].material_index = 0
+    other = add_mesh(scene, [(2, 0, 0), (3, 0, 0), (2, 1, 0)], (0, 1, 2))
+    other.data.materials.append(obj.data.materials[1])
+    path = tmp_path / "mixed_materials.x"
+
+    assert bpy.ops.export.directx_x_for_bve(
+        filepath=str(path), mode="text", export_minimum=True
+    ) == {"FINISHED"}
+    assert " MeshMaterialList {\n  2;\n  2;\n  0,\n  1;\n" in path.read_text(
+        encoding="ascii"
+    )
+
+
 def test_text_empty_selection_keeps_zero_counts(scene, tmp_path):
     """選択が空のときに empty_selection.x と比較し、各メッシュ項目の件数が
     0 として出力されることを確認する。
