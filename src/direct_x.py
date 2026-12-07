@@ -4,9 +4,16 @@ import struct
 import time
 import zlib
 import os
+from functools import partial
 from typing import Self
 import bpy
-from bpy.props import StringProperty, BoolProperty, FloatProperty, EnumProperty
+from bpy.props import (
+    StringProperty,
+    BoolProperty,
+    FloatProperty,
+    EnumProperty,
+    IntProperty,
+)
 from bpy_extras.io_utils import ImportHelper, ExportHelper
 
 from .utility import float_to_str, vertex_to_str
@@ -1272,6 +1279,20 @@ class ExportDirectXXFile(bpy.types.Operator, ExportHelper):
         name="Output mode",
     )
 
+    decimal_places: IntProperty(
+        name="Decimal places",
+        description="Round text output to this many decimal places",
+        default=6,
+        min=0,
+        max=100,
+    )
+
+    pad_decimal_places: BoolProperty(
+        name="Pad decimal places with zeros",
+        description="Write trailing zeros to fill all configured decimal places",
+        default=False,
+    )
+
     export_material_name: BoolProperty(
         name="Export material name",
         default=True,
@@ -1300,6 +1321,19 @@ class ExportDirectXXFile(bpy.types.Operator, ExportHelper):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+
+    def draw(self, context):
+        layout = self.layout
+        layout.prop(self, "scale")
+        layout.prop(self, "mode")
+        if self.mode == "text":
+            layout.prop(self, "decimal_places")
+            layout.prop(self, "pad_decimal_places")
+        layout.prop(self, "export_material_name")
+        layout.prop(self, "export_selected_only")
+        layout.prop(self, "export_minimum")
+        layout.prop(self, "gamma_correction")
+        layout.prop(self, "use_emissive_power")
 
     def execute(self, context):
         if not self.filepath.endswith(".x"):
@@ -1744,6 +1778,11 @@ class ExportDirectXXFile(bpy.types.Operator, ExportHelper):
                     f.write(target.array)
                 print_timing("write file")
         else:
+            format_number = partial(
+                float_to_str,
+                decimal_places=self.decimal_places,
+                pad_decimal_places=self.pad_decimal_places,
+            )
             x_file_content = "xof 0302txt 0032\n"
 
             if not self.export_minimum:
@@ -1848,7 +1887,11 @@ template TextureFilename {
 
             # 頂点データ / Vertex data
             append_list(
-                [" " + vertex_to_str(vertex) + ";,\n" for vertex in vertexes], " "
+                [
+                    " " + vertex_to_str(vertex, format_number) + ";,\n"
+                    for vertex in vertexes
+                ],
+                " ",
             )
             print_timing("vertices")
 
@@ -1889,23 +1932,23 @@ template TextureFilename {
                     x_file_content += "  Material {\n"
                 x_file_content += (
                     "   "
-                    + float_to_str(x_material.face_color[0])
+                    + format_number(x_material.face_color[0])
                     + ";"
-                    + float_to_str(x_material.face_color[1])
+                    + format_number(x_material.face_color[1])
                     + ";"
-                    + float_to_str(x_material.face_color[2])
+                    + format_number(x_material.face_color[2])
                     + ";"
-                    + float_to_str(x_material.face_color[3])
+                    + format_number(x_material.face_color[3])
                     + ";;\n"
                 )
-                x_file_content += "   " + float_to_str(x_material.power) + ";\n"
+                x_file_content += "   " + format_number(x_material.power) + ";\n"
                 x_file_content += (
                     "   "
-                    + float_to_str(x_material.specular_color[0])
+                    + format_number(x_material.specular_color[0])
                     + ";"
-                    + float_to_str(x_material.specular_color[1])
+                    + format_number(x_material.specular_color[1])
                     + ";"
-                    + float_to_str(x_material.specular_color[2])
+                    + format_number(x_material.specular_color[2])
                     + ";;\n"
                 )
                 emissive_color = x_material.emission_color
@@ -1913,11 +1956,11 @@ template TextureFilename {
                     emissive_color = x_material.emission_color_calculated
                 x_file_content += (
                     "   "
-                    + float_to_str(emissive_color[0])
+                    + format_number(emissive_color[0])
                     + ";"
-                    + float_to_str(emissive_color[1])
+                    + format_number(emissive_color[1])
                     + ";"
-                    + float_to_str(emissive_color[2])
+                    + format_number(emissive_color[2])
                     + ";;\n"
                 )
                 if x_material.texture_path != "":
@@ -1931,7 +1974,11 @@ template TextureFilename {
             # 法線データ / Normal data
             x_file_content += " MeshNormals {\n"
             append_list(
-                ["  " + vertex_to_str(normal) + ";,\n" for normal in normals], "  "
+                [
+                    "  " + vertex_to_str(normal, format_number) + ";,\n"
+                    for normal in normals
+                ],
+                "  ",
             )
             append_list(
                 [
@@ -1952,9 +1999,9 @@ template TextureFilename {
             append_list(
                 [
                     "  "
-                    + float_to_str(vertex[0])
+                    + format_number(vertex[0])
                     + ";"
-                    + float_to_str(-vertex[1] + 1)
+                    + format_number(-vertex[1] + 1)
                     + ";,\n"
                     for vertex in uv_data
                 ],

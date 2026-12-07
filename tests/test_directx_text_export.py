@@ -48,6 +48,25 @@ def test_text_triangle_sections(scene, tmp_path, minimum):
     assert_text_export(tmp_path / "triangle.x", expected_file, export_minimum=minimum)
 
 
+@pytest.mark.parametrize(
+    ("options", "vertex"),
+    [
+        ({}, "1.0;0.123457;0.0"),
+        ({"decimal_places": 2}, "1.0;0.12;0.0"),
+        ({"decimal_places": 2, "pad_decimal_places": True}, "1.00;0.12;0.00"),
+        ({"pad_decimal_places": True}, "1.000000;0.123457;0.000000"),
+        ({"decimal_places": 0, "pad_decimal_places": True}, "1.0;0.0;0.0"),
+    ],
+)
+def test_text_export_decimal_places(scene, tmp_path, options, vertex):
+    add_mesh(scene, [(0, 0, 0), (1, -1e-8, 0.12345678), (0, 1, 0)], (0, 1, 2))
+    path = tmp_path / "precision.x"
+    assert bpy.ops.export.directx_x_for_bve(
+        filepath=str(path), mode="text", **options
+    ) == {"FINISHED"}
+    assert f" {vertex};,\n" in path.read_text(encoding="ascii")
+
+
 def test_text_selected_quad_preserves_face_and_uvs(scene, tmp_path):
     """選択した四角形だけを出力し、selected_quad.x と比較する。
     面が四角形のままか、移動とスケールが反映されるか、テクスチャ名と

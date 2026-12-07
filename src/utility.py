@@ -2,15 +2,18 @@ import struct
 from decimal import Decimal
 
 
-def vertex_to_str(vertex):
+def vertex_to_str(vertex, format_number=None):
+    if format_number is None:
+        vertex = tuple(round(value, 10) for value in vertex[:3])
+        format_number = float_to_str
     # Blender X Z Y
     # DirectX X Y Z
     return (
-        float_to_str(round(vertex[0], 10))
+        format_number(vertex[0])
         + ";"
-        + float_to_str(round(vertex[2], 10))
+        + format_number(vertex[2])
         + ";"
-        + float_to_str(round(vertex[1], 10))
+        + format_number(vertex[1])
     )
 
 
@@ -27,8 +30,17 @@ def vertex_to_str_csv(vertex):
 
 
 # expを使用しないstrにする / Convert float to string without using exp
-def float_to_str(f):
+def float_to_str(f, *, decimal_places=None, pad_decimal_places=False):
     float_string = repr(f)
+    if decimal_places is not None:
+        float_string = format(Decimal(float_string), f".{decimal_places}f")
+        if float_string.strip("0.") == "-":
+            float_string = float_string[1:]
+        if not pad_decimal_places and "." in float_string:
+            float_string = float_string.rstrip("0").rstrip(".")
+        if "." not in float_string:
+            float_string += ".0"
+        return float_string
     if "e" in float_string:  # 指数表記を検知 / detect scientific notation
         float_string = format(Decimal(float_string), "f")
         if "." not in float_string:
