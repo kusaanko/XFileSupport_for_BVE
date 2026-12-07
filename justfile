@@ -11,6 +11,14 @@ test *args:
 test *args:
     uv run --locked python -m pytest -q {{args}}
 
+[windows]
+check-x $directory:
+    uv run --locked python tests/check_x_directory.py "$env:directory"; exit $LASTEXITCODE
+
+[unix]
+check-x $directory:
+    uv run --locked python tests/check_x_directory.py "$directory"
+
 lint:
     uv run --locked ruff check tests
 
