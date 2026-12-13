@@ -7,9 +7,35 @@ from pathlib import Path
 
 import bpy
 import pytest
+from src.direct_x import TextXParser
 
 
 INPUTS = Path(__file__).with_name("inputs") / "directx_text"
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        (
+            "Mesh {\n 3; 0;0;0;",
+            "Mesh vertices and face count: expected 10 numeric values, 3 available",
+        ),
+        (
+            "Mesh { 0; 1; 3; 0, 1; }",
+            "Mesh face indices: expected 3 numeric values, 2 available",
+        ),
+        ("Frame { FrameTransformMatrix", "expected '{'"),
+        ("template Example { # no closing brace", "expected closing brace"),
+        ("Mesh { 0; 0;", "Unclosed or unexpected brace"),
+    ],
+)
+def test_text_parse_error_has_location(content, message):
+    """不正なテキストの原因と位置を報告する。"""
+    with pytest.raises(ValueError) as error:
+        TextXParser(content).parse()
+    assert "Text X parse error at line " in str(error.value)
+    assert "column " in str(error.value)
+    assert message in str(error.value)
 
 
 @pytest.mark.parametrize("encoding", ["utf-8", "cp932"])

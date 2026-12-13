@@ -63,7 +63,10 @@ class ByteBuffer:
 
     def _check(self, n):
         if self.pos + n > len(self.array):
-            raise ByteBufferError("Unexpected end of file")
+            raise ByteBufferError(
+                f"Unexpected end of data at byte offset {self.pos}: "
+                f"needed {n} bytes, {len(self.array) - self.pos} available"
+            )
 
     def get_next(self):
         self._check(1)

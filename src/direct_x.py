@@ -147,6 +147,21 @@ class TextXParser:
         self.material_references: list[tuple[XModelMesh, int, str]] = []
 
     def parse(self) -> XModelNode:
+        try:
+            return self._parse()
+        except (ValueError, IndexError) as error:
+            line = self.content.count("\n", 0, self.pos) + 1
+            column = self.pos - self.content.rfind("\n", 0, self.pos)
+            detail = (
+                str(error)
+                if not isinstance(error, IndexError)
+                else "incomplete numeric data"
+            )
+            raise ValueError(
+                f"Text X parse error at line {line}, column {column}: {detail}"
+            ) from error
+
+    def _parse(self) -> XModelNode:
         root_node = XModelNode()
         token = self.get_next_token()
         while token is not None:
@@ -164,6 +179,8 @@ class TextXParser:
                 elif self.skip_unknown_block(token):
                     pass
             token = self.get_next_token()
+        if self.brace_count != 0:
+            raise ValueError("Unclosed or unexpected brace")
         for mesh, index, name in self.material_references:
             mesh.materials[index] = self.materials_by_name.get(name)
         return root_node
@@ -200,20 +217,24 @@ class TextXParser:
         return None
 
     def skip_until(self, target):
-        while self.get_next_token() != target:
-            pass
+        while True:
+            token = self.get_next_token()
+            if token == target:
+                return
+            if token is None:
+                raise ValueError(f"Unexpected end of file: expected {target!r}")
 
     def skip_next_token(self, expected):
         token = self.get_next_token()
         if token != expected:
-            raise Exception(f"Unexpected token: {token}")
+            raise ValueError(f"Expected {expected!r}, found {token!r}")
 
     def get_next_int(self):
         token = self.get_next_token()
         while token == ";" or token == ",":
             token = self.get_next_token()
         if token is None:
-            raise Exception("Unexpected end of file")
+            raise ValueError("Unexpected end of file: expected an integer")
         return int(token)
 
     def get_next_float(self):
@@ -221,7 +242,7 @@ class TextXParser:
         while token == ";" or token == ",":
             token = self.get_next_token()
         if token is None:
-            raise Exception("Unexpected end of file")
+            raise ValueError("Unexpected end of file: expected a number")
         return float(token)
 
     def next_is_open_brace(self):
@@ -242,14 +263,14 @@ class TextXParser:
             match = _BRACE_OR_COMMENT_RE.search(content, pos)
             if match is None:
                 self.pos = length
-                return
+                raise ValueError("Unexpected end of file: expected closing brace")
             pos = match.end()
             token = match.group(0)
             if token in ("#", "//"):
                 newline = content.find("\n", pos)
                 if newline == -1:
                     self.pos = length
-                    return
+                    raise ValueError("Unexpected end of file: expected closing brace")
                 pos = newline + 1
             elif token == "{":
                 depth += 1
@@ -295,6 +316,9 @@ class TextXParser:
                 pos += 1
                 break
             pos += 1
+        else:
+            self.pos = pos
+            raise ValueError("Unexpected end of file: expected closing quote")
         self.pos = pos
         ret = "".join(chunks)
         if len(ret) == 0:
@@ -308,15 +332,25 @@ class TextXParser:
         self.skip_next_token("{")
         return token
 
+    def require_values(self, values, start, count, description):
+        available = len(values) - start
+        if count < 0 or count > available:
+            raise ValueError(
+                f"{description}: expected {count} numeric values, {max(available, 0)} available"
+            )
+
     def parse_mesh(self, mesh: XModelMesh):
         self.get_object_name()
         values = self.read_number_run()
         if not values:
-            raise Exception("Unexpected end of file")
+            raise ValueError("Mesh: expected vertex and face data")
         index = 0
         vertex_size = int(values[index])
         index += 1
         vertex_end = index + vertex_size * 3
+        self.require_values(
+            values, index, vertex_size * 3 + 1, "Mesh vertices and face count"
+        )
         mesh.vertices.extend([values[i : i + 3] for i in range(index, vertex_end, 3)])
         index = vertex_end
         faces_size = int(values[index])
@@ -324,6 +358,7 @@ class TextXParser:
         for _ in range(faces_size):
             length = int(values[index])
             index += 1
+            self.require_values(values, index, length, "Mesh face indices")
             mesh.faces.append([int(value) for value in values[index : index + length]])
             index += length
 
@@ -345,11 +380,14 @@ class TextXParser:
         self.get_object_name()
         values = self.read_number_run()
         if not values:
-            raise Exception("Unexpected end of file")
+            raise ValueError("MeshNormals: expected normal and face data")
         index = 0
         normal_size = int(values[index])
         index += 1
         normal_end = index + normal_size * 3
+        self.require_values(
+            values, index, normal_size * 3 + 1, "Mesh normals and face count"
+        )
         mesh.normals.extend([values[i : i + 3] for i in range(index, normal_end, 3)])
         index = normal_end
         face_size = int(values[index])
@@ -357,6 +395,9 @@ class TextXParser:
         for _ in range(face_size):
             normal_face_size = int(values[index])
             index += 1
+            self.require_values(
+                values, index, normal_face_size, "Mesh normal face indices"
+            )
             mesh.normal_faces.append(
                 [int(value) for value in values[index : index + normal_face_size]]
             )
@@ -366,19 +407,21 @@ class TextXParser:
         self.get_object_name()
         values = self.read_number_run()
         if not values:
-            raise Exception("Unexpected end of file")
+            raise ValueError("MeshTextureCoords: expected texture coordinate data")
         vertex_size = int(values[0])
         index = 1
         end = index + vertex_size * 2
+        self.require_values(values, index, vertex_size * 2, "Mesh texture coordinates")
         mesh.tex_coords.extend([values[i : i + 2] for i in range(index, end, 2)])
 
     def parse_mesh_material_list(self, mesh: XModelMesh):
         self.get_object_name()
         values = self.read_number_run()
         if len(values) < 2:
-            raise Exception("Unexpected end of file")
+            raise ValueError("MeshMaterialList: expected material and face counts")
         mesh.material_count = int(values[0])
         face_count = int(values[1])
+        self.require_values(values, 2, face_count, "Mesh material face indices")
         mesh.material_face_indexes.extend(
             int(value) for value in values[2 : 2 + face_count]
         )
@@ -960,14 +1003,26 @@ class ImportDirectXXFile(bpy.types.Operator, ImportHelper):
         elif token == TOKEN_INTEGER_LIST:
             length = self.byte_buffer.get_int()
             # 一括でunpackする / Unpack in bulk
-            self.ret_integer_list = list(self.byte_buffer.get_int_list(length))
+            try:
+                self.ret_integer_list = list(self.byte_buffer.get_int_list(length))
+            except utility.ByteBufferError as error:
+                raise utility.ByteBufferError(
+                    f"Binary X integer list declares {length} entries: {error} "
+                    "(offset in binary data after the header, or decompressed data)"
+                ) from error
         elif token == TOKEN_FLOAT_LIST:
             length = self.byte_buffer.get_int()
             # 一括でunpackする / Unpack in bulk
-            if self.float_size == 64:
-                self.ret_float_list = list(self.byte_buffer.get_float_list(length, 8))
-            else:
-                self.ret_float_list = list(self.byte_buffer.get_float_list(length, 4))
+            try:
+                size = 8 if self.float_size == 64 else 4
+                self.ret_float_list = list(
+                    self.byte_buffer.get_float_list(length, size)
+                )
+            except utility.ByteBufferError as error:
+                raise utility.ByteBufferError(
+                    f"Binary X float list declares {length} entries of {size} bytes: {error} "
+                    "(offset in binary data after the header, or decompressed data)"
+                ) from error
         elif token == TOKEN_TEMPLATE:
             # テンプレートは使用する必要がないため無視する / Ignore templates as they are not needed
             self.parse_token_loop(TOKEN_CBRACE)
@@ -1167,6 +1222,10 @@ class ImportDirectXXFile(bpy.types.Operator, ImportHelper):
         with open(self.filepath, "rb") as f:
             header = f.read(16)
             if header[0:4] == b"xof ":
+                if len(header) != 16:
+                    raise ValueError(
+                        f"Incomplete X header: expected 16 bytes, got {len(header)}"
+                    )
                 # フォーマットのチェック
                 self.is_compressed = False
                 if header[8:12] == b"txt ":
@@ -1176,7 +1235,15 @@ class ImportDirectXXFile(bpy.types.Operator, ImportHelper):
                 elif header[8:12] == b"bzip":
                     self.is_binary = True
                     self.is_compressed = True
-                self.float_size = int(header[12:16].decode())
+                else:
+                    raise ValueError(
+                        f"Unsupported X format in header: {header[8:12]!r}"
+                    )
+                if header[12:16] not in (b"0032", b"0064"):
+                    raise ValueError(
+                        f"Unsupported X float size in header: {header[12:16]!r}"
+                    )
+                self.float_size = int(header[12:16])
             else:
                 raise Exception(
                     bpy.app.translations.pgettext("This file is not X file!")
