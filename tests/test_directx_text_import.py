@@ -12,6 +12,18 @@ import pytest
 INPUTS = Path(__file__).with_name("inputs") / "directx_text"
 
 
+@pytest.mark.parametrize("encoding", ["utf-8", "cp932"])
+def test_import_text_encoding(scene, tmp_path, encoding):
+    """UTF-8 と CP932 の文字列を含むテキストを読み込む。"""
+    content = (INPUTS / "triangle.x").read_text(encoding="ascii")
+    path = tmp_path / "encoded.x"
+    path.write_bytes((content + '\n# 日本語\n').encode(encoding))
+    assert getattr(bpy.ops, "import").directx_x_for_bve(
+        filepath=str(path), remove_all=False
+    ) == {"FINISHED"}
+    assert sum(len(obj.data.polygons) for obj in scene.objects) == 1
+
+
 def import_text(filename, *, scale=1.0):
     operator = getattr(bpy.ops, "import").directx_x_for_bve
     return operator(

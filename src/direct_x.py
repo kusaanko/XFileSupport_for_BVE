@@ -1223,8 +1223,12 @@ class ImportDirectXXFile(bpy.types.Operator, ImportHelper):
             t_parse_end = time.perf_counter()
         else:
             # テキスト / Text
-            with open(self.filepath) as f:
-                x_model_file_string = f.read()
+            with open(self.filepath, "rb") as f:
+                data = f.read()
+            try:
+                x_model_file_string = data.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                x_model_file_string = data.decode("cp932")
             root_node = TextXParser(x_model_file_string).parse()
             t_parse_end = time.perf_counter()
 
