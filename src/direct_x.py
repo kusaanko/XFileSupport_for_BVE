@@ -61,7 +61,7 @@ _SPECIAL_CHARS = frozenset(("{", "}", "[", "]", ";", ",", '"'))
 # コメント・空白・特殊文字・単語をC実装の正規表現エンジンでまとめて切り出す /
 #  Match comments, whitespace, special chars and words at once with the C regex engine
 _TOKEN_RE = re.compile(
-    r"#[^\r\n]*"  # コメント / comment
+    r"(?:#|//)[^\r\n]*"  # コメント / comment
     r"|[\s\u0100-\U0010ffff]+"  # 空白と非ASCII文字 / whitespace and non-ASCII chars
     r"|[{}\[\];,\"]"  # 特殊文字 / special chars
     r"|[^{}\[\];,\"\s\u0100-\U0010ffff]+"  # 単語 / word
@@ -69,14 +69,14 @@ _TOKEN_RE = re.compile(
 
 # 数値の一括読み込み用 / For reading numbers in bulk
 # 数値・区切り文字・コメントの連続 / A run of numbers, separators and comments
-_NUMBER_RUN_RE = re.compile(r"(?:[0-9eE+\-.,;\s]+|#[^\r\n]*)+")
+_NUMBER_RUN_RE = re.compile(r"(?:[0-9eE+\-.,;\s]+|(?:#|//)[^\r\n]*)+")
 # コメント / Comment
-_COMMENT_RE = re.compile(r"#[^\r\n]*")
+_COMMENT_RE = re.compile(r"(?:#|//)[^\r\n]*")
 # 空白とコメント / Whitespace and comments
-_IGNORED_RE = re.compile(r"(?:\s+|#[^\r\n]*)+")
+_IGNORED_RE = re.compile(r"(?:\s+|(?:#|//)[^\r\n]*)+")
 _NUMBER_TRANS = str.maketrans({";": " ", ",": " "})
 # 波括弧とコメントの開始位置を探す / Find braces and comment starts
-_BRACE_OR_COMMENT_RE = re.compile(r"[{}#]")
+_BRACE_OR_COMMENT_RE = re.compile(r"[{}#]|//")
 
 
 class XModelMesh:
@@ -182,7 +182,12 @@ class TextXParser:
             pos = match.end()
             first = token[0]
             # コメントと空白は読み飛ばす / Skip comments and whitespace
-            if first == "#" or first in _ASCII_SKIP_CHARS or ord(first) > 255:
+            if (
+                first == "#"
+                or token.startswith("//")
+                or first in _ASCII_SKIP_CHARS
+                or ord(first) > 255
+            ):
                 continue
             self.pos = pos
             if first in _SPECIAL_CHARS:
@@ -240,7 +245,7 @@ class TextXParser:
                 return
             pos = match.end()
             token = match.group(0)
-            if token == "#":
+            if token in ("#", "//"):
                 newline = content.find("\n", pos)
                 if newline == -1:
                     self.pos = length

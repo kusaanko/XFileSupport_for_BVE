@@ -17,7 +17,21 @@ def test_import_text_encoding(scene, tmp_path, encoding):
     """UTF-8 と CP932 の文字列を含むテキストを読み込む。"""
     content = (INPUTS / "triangle.x").read_text(encoding="ascii")
     path = tmp_path / "encoded.x"
-    path.write_bytes((content + '\n# 日本語\n').encode(encoding))
+    path.write_bytes((content + "\n# 日本語\n").encode(encoding))
+    assert getattr(bpy.ops, "import").directx_x_for_bve(
+        filepath=str(path), remove_all=False
+    ) == {"FINISHED"}
+    assert sum(len(obj.data.polygons) for obj in scene.objects) == 1
+
+
+def test_import_slash_comments(scene, tmp_path):
+    """各位置のスラッシュコメントを読み飛ばす。"""
+    content = (INPUTS / "triangle.x").read_text(encoding="ascii")
+    content = content.replace("Mesh", "// { ignored\nMesh", 1)
+    content = content.replace("{", "{ // } ignored", 1)
+    content = content.replace("3;", "3; // vertices", 1)
+    path = tmp_path / "comments.x"
+    path.write_text(content, encoding="ascii")
     assert getattr(bpy.ops, "import").directx_x_for_bve(
         filepath=str(path), remove_all=False
     ) == {"FINISHED"}
